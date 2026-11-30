@@ -25,7 +25,7 @@ Balanced gym teams in seconds, made for a phone or a projector. **Everything is 
 - 8A and 8B keep their own teams and attendance, so you can switch back and forth.
 
 ## Split by level (competitive / casual)
-Turn on **Split by level** on the Teams tab. Pick the **total** number of teams as usual, then choose how it splits between **Competitive** and **Casual** (e.g. 6 teams: 2 + 4, 3 + 3 or 4 + 2). Team sizes can differ between the groups.
+Turn on **Split by level** on the Teams tab. Say how many **courts (nets)** you have, then how many of them are **Competitive**; the rest are **Casual**. Each court plays 2 teams, so 3 nets with 1 competitive makes 2 competitive + 4 casual teams. Team sizes can differ between the groups.
 - The split buttons show the team sizes each option gives, and ★ marks the most even one.
 - Each student's answer for the chosen sport decides their group. **Either** (or no answer) fills whichever group is short, strongest Either players to Competitive first.
 - The **Level groups** card previews the split. **Tap a name to move them** to the other group before pressing Make teams. Moves are saved per class and sport; "Undo moves" clears them.
