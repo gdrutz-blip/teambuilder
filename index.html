@@ -88,6 +88,8 @@ textarea{width:100%;min-height:130px;font-family:inherit}
 .lock{font-size:15px}
 .tfoot{display:flex;justify-content:flex-end;padding-top:6px}
 .report{margin-top:14px}
+.tag.lv-c{color:var(--accent);border-color:var(--accent)}
+.tag.lv-n{font-style:italic}
 .helplist{margin:6px 0 10px;padding-left:22px}
 .helplist li{margin:6px 0}
 table.helptbl{max-width:none;font-size:15px;margin:8px 0}
@@ -260,7 +262,7 @@ function freshDB(){
     v:1, nextId:1, classes:[], sports:DEFAULT_SPORTS.slice(), students:[],
     rules:{together:[], apart:[], strength:{}},
     absent:{}, teams:{}, lastImport:null, levelMoves:{},
-    ui:{cls:'', sport:'Basketball', k:4, split:false, kC:2, kK:2, genderEq:true, showStrength:true, showGender:true, showNotes:true, showSchedule:true, tab:'teams'}
+    ui:{cls:'', sport:'Basketball', k:4, split:false, kC:2, kK:2, genderEq:true, showStudentNotes:true, showLevelTags:true, showStrength:true, showGender:true, showNotes:true, showSchedule:true, tab:'teams'}
   };
 }
 let DB, SM = new Map(), sel = null, drag = null, suppressClick = false;
@@ -702,6 +704,18 @@ function sizesText(n, k){
   const b = Math.floor(n / k), e = n % k;
   return e ? `${e} team${e > 1 ? 's' : ''} of ${b+1}, ${k-e} of ${b}` : `${k} team${k > 1 ? 's' : ''} of ${b}`;
 }
+/** Suggest how many Competitive / Casual teams to make so team sizes come out even across both groups. */
+function suggestSplits(ids, sport){
+  const out = [];
+  for (let kC = 2; kC <= 6; kC++) for (let kK = 2; kK <= 6; kK++){
+    if (ids.length < kC + kK) continue;
+    const ag = assignGroups(ids, kC, kK, sport); if (!ag.ok) continue;
+    const a = ag.c.length / kC, b = ag.k.length / kK, avg = ids.length / (kC + kK);
+    out.push({kC, kK, a:Math.round(a), b:Math.round(b), score:Math.abs(a - b) * 10 + Math.abs(avg - 6)});
+  }
+  return out.sort((x, y) => x.score - y.score).slice(0, 4);
+}
+function presentIds(){ const abs = absentSet(); return classStudents().filter(s => !abs.has(s.id)).map(s => s.id); }
 function groupIdx(st, g){ return st.teams.map((_, i) => i).filter(i => !st.groups || st.groups[i] === g); }
 
 function evaluate(st, sport){
@@ -980,6 +994,9 @@ function renderLevelCard(ag, kC, kK, present){
     <p class="hint">Based on each student’s answer for <b>${esc(sport === OVERALL ? 'this sport' : sport)}</b>. “Either” students (dashed) fill whichever group needs players. <b>Tap a name to move them to the other group</b>, then press Make teams.</p>
     ${ag.counts.e === present ? '<div class="warnbox" style="margin:0 0 10px">Nobody has answered competitive/casual for this sport, so everyone is “Either”. The split is by strength, strongest to Competitive.</div>' : ''}
     ${ag.ok ? '' : `<div class="warnbox" style="margin:0 0 10px"><b>Not enough players in a group</b>: Competitive has ${ag.c.length} for ${kC} teams, Casual has ${ag.k.length} for ${kK}. Move students or change the team counts.</div>`}
+    ${(() => { const sg = suggestSplits(presentIds(), sport); return sg.length ? `<div class="row" style="padding-top:0"><span class="lbl" style="min-width:auto">Suggested team counts</span>
+      <div class="seg">${sg.map((x, i) => `<button data-act="usesplit" data-c="${x.kC}" data-k="${x.kK}" class="${x.kC === kC && x.kK === kK ? 'on' : ''}">${i === 0 ? '★ ' : ''}${x.kC} + ${x.kK} <small>teams of ${x.a === x.b ? x.a : x.a + ' / ' + x.b}</small></button>`).join('')}</div></div>
+      <p class="small" style="margin:0 0 10px">Competitive + Casual. Based on how many players chose each level for this sport, so every team is about the same size. ★ is the most even.</p>` : ''; })()}
     <div class="lvcols">${col('c', ag.c, kC)}${col('k', ag.k, kK)}</div>
   </div>`;
 }
@@ -1057,6 +1074,12 @@ function renderActionBar(){
     <button class="btn" data-act="absentsel" data-id="${sel}">Left / absent</button>
     <button class="btn" data-act="desel">Done</button></div>`;
 }
+function levelTag(s, sport){
+  if (sport === OVERALL) return '';
+  const own = (s.levels || {})[sport] || s.levelAll || '', mv = (DB.levelMoves[DB.ui.cls + '|' + sport] || {})[s.id];
+  const nm = {c:'Competitive', k:'Casual', e:'Either'};
+  return `<span class="tag lv-${own || 'n'}" title="Their answer for this sport">${nm[own] || 'No answer'}${mv && mv !== own ? ' → ' + nm[mv] : ''}</span>`;
+}
 function renderStudentsTab(){
   if (!DB.classes.length) return `<div class="card empty"><h2>No classes yet</h2><p>Import your form’s CSV, or add a class under Data → Classes.</p><button class="btn primary" data-act="tab" data-v="data">Go to Data</button></div>`;
   const studs = classStudents(), sport = DB.ui.sport, cls = DB.ui.cls;
@@ -1069,15 +1092,16 @@ function renderStudentsTab(){
   <div class="card">
     <div class="row"><span class="lbl">Class</span>${classSeg()}</div>
     <div class="row"><label class="lbl" for="sportSel2">Sport</label>${sportSelect('sportSel2')}<span class="small">Strength below is for this sport. Blue = your override, grey italic = no rating (uses their average).</span></div>
+    <div class="row"><span class="lbl">Show</span><div class="toggles" style="margin:0">${[['showStudentNotes', 'Notes'], ['showLevelTags', 'Competitive / casual']].map(([k, l]) => `<button class="tog" data-act="toggle" data-v="${k}" aria-pressed="${DB.ui[k] !== false}">${DB.ui[k] !== false ? '✓ ' : ''}${l}</button>`).join('')}</div></div>
   </div>
   <div class="card">
     <div class="cardhead"><h2>${esc(cls)} students <span class="muted">${studs.length}</span></h2></div>
     ${studs.length ? studs.map(s => {
       const ov = overrideOf(s, sport), eff = strengthOf(s, sport), g = genderOf(s);
       return `<div class="srow">
-        <div class="sname"><b>${esc(s.name)}</b>${s.responded ? '' : '<span class="tag">no form</span>'}
+        <div class="sname"><b>${esc(s.name)}</b>${s.responded ? '' : '<span class="tag">no form</span>'}${DB.ui.showLevelTags !== false ? levelTag(s, sport) : ''}
           <div class="small">Friends: ${s.friends.length ? s.friends.map(nameOf).map(esc).join(', ') : '–'}${s.avoid.length ? ` · <span style="color:var(--bad)">Not with: ${s.avoid.map(nameOf).map(esc).join(', ')}</span>` : ''}</div>
-          ${s.notes ? `<div class="note">📝 ${esc(s.notes)}</div>` : ''}</div>
+          ${s.notes && DB.ui.showStudentNotes !== false ? `<div class="note">📝 ${esc(s.notes)}</div>` : ''}</div>
         <div class="sctl">
           <div class="seg sm" aria-label="Gender">${[['b','B'],['g','G'],['','–']].map(([v, l]) => `<button data-act="gender" data-id="${s.id}" data-v="${v}" class="${g === v ? 'on' : ''}" title="${v === 'b' ? 'Boy' : v === 'g' ? 'Girl' : 'Not set'}">${l}</button>`).join('')}</div>
           <div class="stepper" aria-label="Strength"><button data-act="str" data-id="${s.id}" data-d="-1" aria-label="Lower strength">−</button><span class="v ${ov != null ? 'ovr' : (hasRating(s, sport) ? '' : 'guess')}">${eff}</span><button data-act="str" data-id="${s.id}" data-d="1" aria-label="Raise strength">+</button></div>
@@ -1188,7 +1212,7 @@ function renderHelpTab(){
     <h2>Good to know</h2>
     <ul class="helplist">
       <li><b>On the Teams tab:</b> tap a name to mark it absent. Tap a name, then another name, to swap players. Lock keeps someone on their team.</li>
-      <li><b>Split by level</b> makes separate Competitive and Casual groups. <b>Even boys/girls</b> can be switched off.</li>
+      <li><b>Split by level</b> makes separate Competitive and Casual groups and suggests how many teams each should get (★ = the most even). <b>Even boys/girls</b> can be switched off.</li>
       <li>Turn on <b>Allow response editing</b> in the form’s settings. If a student submits twice, the latest answer is used.</li>
       <li>Data is saved in this browser only. To use another device, load the CSV there, or use <i>Data → Download backup</i>.</li>
       <li>Never share your real form or its answers. Share a template copy with fake names.</li>
@@ -1237,7 +1261,11 @@ document.addEventListener('click', async e => {
       DB.absent[DB.ui.cls] = [];
       if (st) back.forEach(x => placeStudent(x));
       save(); render(); break; }
-    case 'split': DB.ui.split = !DB.ui.split; save(); render(); break;
+    case 'split': {
+      DB.ui.split = !DB.ui.split;
+      if (DB.ui.split){ const sg = suggestSplits(presentIds(), DB.ui.sport); if (sg.length){ DB.ui.kC = sg[0].kC; DB.ui.kK = sg[0].kK; toast(`Suggested ${sg[0].kC} competitive + ${sg[0].kK} casual teams`); } }
+      save(); render(); break; }
+    case 'usesplit': DB.ui.kC = +el.dataset.c; DB.ui.kK = +el.dataset.k; save(); render(); break;
     case 'geneq': DB.ui.genderEq = DB.ui.genderEq === false; save(); render(); toast(DB.ui.genderEq ? 'Even boys/girls: on' : 'Even boys/girls: off (gender ignored)'); break;
     case 'kc': DB.ui.kC = +v; save(); render(); break;
     case 'kk': DB.ui.kK = +v; save(); render(); break;

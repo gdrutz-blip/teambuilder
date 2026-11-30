@@ -26,6 +26,7 @@ Balanced gym teams in seconds, made for a phone or a projector. **Everything is 
 
 ## Split by level (competitive / casual)
 Turn on **Split by level** on the Teams tab, then pick how many teams go to **Competitive** and how many to **Casual** (e.g. 2 + 4).
+- When you switch it on, the tool **suggests team counts** (e.g. 2 competitive + 3 casual) so teams come out the same size. Tap another suggestion or set your own.
 - Each student's answer for the chosen sport decides their group. **Either** (or no answer) fills whichever group is short, strongest Either players to Competitive first.
 - The **Level groups** card previews the split. **Tap a name to move them** to the other group before pressing Make teams. Moves are saved per class and sport; "Undo moves" clears them.
 - Each group is balanced separately with the same rules. Level comes before friends, so a friend in the other group is noted in the friend report.
