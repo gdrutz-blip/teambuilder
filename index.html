@@ -703,16 +703,23 @@ function sizesText(n, k){
   const b = Math.floor(n / k), e = n % k;
   return e ? `${e} team${e > 1 ? 's' : ''} of ${b+1}, ${k-e} of ${b}` : `${k} team${k > 1 ? 's' : ''} of ${b}`;
 }
-/** Suggest how many Competitive / Casual teams to make so team sizes come out even across both groups. */
-function suggestSplits(ids, sport){
+/** The total number of teams is chosen first; these are the ways to split it into Competitive + Casual (each at least 2). */
+function splitOptions(k, ids, sport){
   const out = [];
-  for (let kC = 2; kC <= 6; kC++) for (let kK = 2; kK <= 6; kK++){
-    if (ids.length < kC + kK) continue;
-    const ag = assignGroups(ids, kC, kK, sport); if (!ag.ok) continue;
-    const a = ag.c.length / kC, b = ag.k.length / kK, avg = ids.length / (kC + kK);
-    out.push({kC, kK, a:Math.round(a), b:Math.round(b), score:Math.abs(a - b) * 10 + Math.abs(avg - 6)});
+  for (let kC = 2; kC <= k - 2; kC++){
+    const kK = k - kC, ag = ids.length >= k ? assignGroups(ids, kC, kK, sport) : null;
+    out.push({kC, kK, ok:!!ag && ag.ok, a:ag ? Math.round(ag.c.length / kC) : 0, b:ag ? Math.round(ag.k.length / kK) : 0,
+      score:ag ? Math.abs(ag.c.length / kC - ag.k.length / kK) : 99});
   }
-  return out.sort((x, y) => x.score - y.score).slice(0, 4);
+  return out;
+}
+/** Keep Competitive + Casual teams adding up to the chosen total. force = pick the most even split again. */
+function syncSplit(force){
+  const k = DB.ui.k; if (k < 4) return;
+  if (!force && DB.ui.kC >= 2 && DB.ui.kK >= 2 && DB.ui.kC + DB.ui.kK === k) return;
+  const opts = splitOptions(k, presentIds(), DB.ui.sport);
+  const best = opts.filter(o => o.ok).sort((x, y) => x.score - y.score)[0] || opts[Math.floor((opts.length - 1) / 2)];
+  DB.ui.kC = best.kC; DB.ui.kK = best.kK;
 }
 function presentIds(){ const abs = absentSet(); return classStudents().filter(s => !abs.has(s.id)).map(s => s.id); }
 function groupIdx(st, g){ return st.teams.map((_, i) => i).filter(i => !st.groups || st.groups[i] === g); }
@@ -785,10 +792,11 @@ function roundRobin(k){
 
 /* ----------------------------- Actions ---------------------------------- */
 function generate(){
-  const cls = DB.ui.cls, sport = DB.ui.sport, split = !!DB.ui.split;
+  const cls = DB.ui.cls, sport = DB.ui.sport, split = !!DB.ui.split && DB.ui.k >= 4;
+  if (split) syncSplit();
   const abs = absentSet();
   const ids = classStudents().filter(s => !abs.has(s.id)).map(s => s.id);
-  const kC = DB.ui.kC, kK = DB.ui.kK, k = split ? kC + kK : DB.ui.k;
+  const kC = DB.ui.kC, kK = DB.ui.kK, k = DB.ui.k;
   if (ids.length < k){ toast(`Need at least ${k} players for ${k} teams.`); return; }
   let groups = null, parts;
   if (split){
@@ -953,8 +961,9 @@ function renderTeamsTab(){
     return `<div class="card empty"><h2>No students yet</h2><p>Upload your Google Form CSV (or paste class lists) in the Data and Students tabs, or try it with fake students.</p>
       <div class="toolbar" style="justify-content:center"><button class="btn primary" data-act="sample">Load sample data (fake names)</button><button class="btn" data-act="tab" data-v="data">Go to Data</button></div></div>`;
   }
-  const studs = classStudents(), abs = absentSet(), split = !!DB.ui.split;
-  const kC = DB.ui.kC, kK = DB.ui.kK, k = split ? kC + kK : DB.ui.k;
+  const studs = classStudents(), abs = absentSet(), wantSplit = !!DB.ui.split, split = wantSplit && DB.ui.k >= 4;
+  if (split) syncSplit();
+  const kC = DB.ui.kC, kK = DB.ui.kK, k = DB.ui.k;
   const presentIds = studs.filter(s => !abs.has(s.id)).map(s => s.id), present = presentIds.length;
   const st = teamsState();
   const ag = split && present >= k ? assignGroups(presentIds, kC, kK, DB.ui.sport) : null;
@@ -966,10 +975,11 @@ function renderTeamsTab(){
   <div class="card setup">
     <div class="row"><span class="lbl">Class</span>${classSeg()}</div>
     <div class="row"><label class="lbl" for="sportSel">Sport</label>${sportSelect('sportSel')}</div>
-    ${split
-      ? `<div class="row"><span class="lbl">Competitive</span>${seg('kc', kC, [2,3,4,5,6])}<span class="small">teams</span></div>
-         <div class="row"><span class="lbl">Casual</span>${seg('kk', kK, [2,3,4,5,6])}<span class="small">teams</span></div>`
-      : `<div class="row"><span class="lbl">Teams</span>${seg('k', DB.ui.k, [2,3,4,5,6])}</div>`}
+    <div class="row"><span class="lbl">Teams</span>${seg('k', DB.ui.k, [2,3,4,5,6])}</div>
+    ${split ? (() => { const opts = splitOptions(k, presentIds, DB.ui.sport), best = opts.filter(o => o.ok).sort((x, y) => x.score - y.score)[0];
+      return `<div class="row"><span class="lbl">Split</span><div class="seg">${opts.map(o => `<button data-act="usesplit" data-c="${o.kC}" data-k="${o.kK}" ${o.ok ? '' : 'disabled'} class="${o.kC === kC ? 'on' : ''}">${best === o ? '★ ' : ''}${o.kC} comp + ${o.kK} casual${o.ok ? ` <small>${o.a === o.b ? 'teams of ' + o.a : 'teams of ' + o.a + ' comp, ' + o.b + ' casual'}</small>` : ' <small>not enough players</small>'}</button>`).join('')}</div></div>
+      <p class="small" style="margin:0 0 6px 0">Out of ${k} teams, how many are Competitive and how many Casual. Team sizes can differ between the two groups. ★ = the most even sizes.</p>`; })()
+      : (wantSplit ? '<p class="small" style="margin:0 0 6px">Splitting by level needs at least 4 teams.</p>' : '')}
     <div class="row"><span class="lbl">Options</span><div class="toggles" style="margin:0">${tg('split', split, 'Split by level')}${tg('geneq', DB.ui.genderEq !== false, 'Even boys/girls')}</div></div>
   </div>
   <div class="card" id="attCard">
@@ -993,9 +1003,6 @@ function renderLevelCard(ag, kC, kK, present){
     <p class="hint">Based on each student’s answer for <b>${esc(sport === OVERALL ? 'this sport' : sport)}</b>. “Either” students (dashed) fill whichever group needs players. <b>Tap a name to move them to the other group</b>, then press Make teams.</p>
     ${ag.counts.e === present ? '<div class="warnbox" style="margin:0 0 10px">Nobody has answered competitive/casual for this sport, so everyone is “Either”. The split is by strength, strongest to Competitive.</div>' : ''}
     ${ag.ok ? '' : `<div class="warnbox" style="margin:0 0 10px"><b>Not enough players in a group</b>: Competitive has ${ag.c.length} for ${kC} teams, Casual has ${ag.k.length} for ${kK}. Move students or change the team counts.</div>`}
-    ${(() => { const sg = suggestSplits(presentIds(), sport); return sg.length ? `<div class="row" style="padding-top:0"><span class="lbl" style="min-width:auto">Suggested team counts</span>
-      <div class="seg">${sg.map((x, i) => `<button data-act="usesplit" data-c="${x.kC}" data-k="${x.kK}" class="${x.kC === kC && x.kK === kK ? 'on' : ''}">${i === 0 ? '★ ' : ''}${x.kC} + ${x.kK} <small>teams of ${x.a === x.b ? x.a : x.a + ' / ' + x.b}</small></button>`).join('')}</div></div>
-      <p class="small" style="margin:0 0 10px">Competitive + Casual. Based on how many players chose each level for this sport, so every team is about the same size. ★ is the most even.</p>` : ''; })()}
     <div class="lvcols">${col('c', ag.c, kC)}${col('k', ag.k, kK)}</div>
   </div>`;
 }
@@ -1211,7 +1218,7 @@ function renderHelpTab(){
     <h2>Good to know</h2>
     <ul class="helplist">
       <li><b>On the Teams tab:</b> tap a name to mark it absent. Tap a name, then another name, to swap players. Lock keeps someone on their team.</li>
-      <li><b>Split by level</b> makes separate Competitive and Casual groups and suggests how many teams each should get (★ = the most even). <b>Even boys/girls</b> can be switched off.</li>
+      <li><b>Split by level</b> makes separate Competitive and Casual groups. Pick the total number of teams, then choose the split (e.g. 6 teams: 2 + 4, 3 + 3 or 4 + 2). Team sizes can differ between the groups; ★ marks the most even. <b>Even boys/girls</b> can be switched off.</li>
       <li>Turn on <b>Allow response editing</b> in the form’s settings. If a student submits twice, the latest answer is used.</li>
       <li>Data is saved in this browser only. To use another device, load the CSV there, or use <i>Data → Download backup</i>.</li>
       <li>Never share your real form or its answers. Share a template copy with fake names.</li>
@@ -1253,7 +1260,7 @@ document.addEventListener('click', async e => {
   switch (act){
     case 'tab': DB.ui.tab = v; sel = null; save(); render(); window.scrollTo(0, 0); break;
     case 'cls': DB.ui.cls = v; sel = null; save(); render(); break;
-    case 'k': DB.ui.k = +v; save(); render(); break;
+    case 'k': DB.ui.k = +v; if (DB.ui.split && DB.ui.k >= 4) syncSplit(true); save(); render(); break;
     case 'att': toggleAttendance(id); break;
     case 'allhere': {
       const st = teamsState(); const back = DB.absent[DB.ui.cls] || [];
@@ -1262,12 +1269,10 @@ document.addEventListener('click', async e => {
       save(); render(); break; }
     case 'split': {
       DB.ui.split = !DB.ui.split;
-      if (DB.ui.split){ const sg = suggestSplits(presentIds(), DB.ui.sport); if (sg.length){ DB.ui.kC = sg[0].kC; DB.ui.kK = sg[0].kK; toast(`Suggested ${sg[0].kC} competitive + ${sg[0].kK} casual teams`); } }
+      if (DB.ui.split){ if (DB.ui.k >= 4){ syncSplit(true); toast(`${DB.ui.k} teams: ${DB.ui.kC} competitive + ${DB.ui.kK} casual (change under Split)`); } else toast('Splitting by level needs at least 4 teams'); }
       save(); render(); break; }
     case 'usesplit': DB.ui.kC = +el.dataset.c; DB.ui.kK = +el.dataset.k; save(); render(); break;
     case 'geneq': DB.ui.genderEq = DB.ui.genderEq === false; save(); render(); toast(DB.ui.genderEq ? 'Even boys/girls: on' : 'Even boys/girls: off (gender ignored)'); break;
-    case 'kc': DB.ui.kC = +v; save(); render(); break;
-    case 'kk': DB.ui.kK = +v; save(); render(); break;
     case 'lvmove': { const mv = DB.levelMoves[lvKey()] = DB.levelMoves[lvKey()] || {}; mv[id] = el.dataset.to; save(); render(); break; }
     case 'lvreset': delete DB.levelMoves[lvKey()]; save(); render(); break;
     case 'make': generate(); break;
