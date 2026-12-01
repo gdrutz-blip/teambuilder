@@ -795,7 +795,7 @@ function roundRobin(k){
 }
 
 /* ----------------------------- Actions ---------------------------------- */
-function generate(){
+function generate(only){
   const cls = DB.ui.cls, sport = DB.ui.sport, split = !!DB.ui.split;
   if (split) syncSplit();
   const abs = absentSet();
@@ -810,6 +810,7 @@ function generate(){
     parts = [{ids:ag.c, k:kC, off:0}, {ids:ag.k, k:kK, off:kC}];
   } else parts = [{ids, k, off:0}];
   const prev = teamsState();
+  if (only && !(prev && prev.groups)) only = null;
   const same = prev && JSON.stringify(prev.groups || null) === JSON.stringify(groups);
   const ps = new Set(same ? (prev.pins || []) : []);
   const teams = [], kept = [], t0 = performance.now();
@@ -817,6 +818,10 @@ function generate(){
     const pins = {};
     if (same) part.ids.forEach(id => { const ti = teamIndexOf(id, prev); if (ps.has(id) && ti >= part.off && ti < part.off + part.k){ pins[id] = ti - part.off; kept.push(id); } });
     const prevT = same ? prev.teams.slice(part.off, part.off + part.k) : null;
+    if (same && only && groups[part.off] !== only){   // keep this group as it is; only newcomers get placed
+      const have = new Set(part.ids);
+      prevT.forEach((t, li) => t.forEach(id => { if (have.has(id)) pins[id] = li; }));
+    }
     optimize(part.ids, part.k, sport, pins, prevT).forEach(t => teams.push(t));
   }
   DB.teams[cls] = {k, teams, groups, pins:kept, at:Date.now()};
@@ -1023,7 +1028,7 @@ function renderResults(){
   const date = new Date().toLocaleDateString(undefined, {weekday:'short', month:'short', day:'numeric'});
   let h = `
   <div class="toolbar">
-    <button class="btn primary" data-act="make">🔀 Shuffle</button>
+    <button class="btn primary" data-act="make">🔀 ${st.groups ? 'Shuffle all' : 'Shuffle'}</button>${st.groups ? '<button class="btn primary" data-act="makeC">🔀 Only Competitive</button><button class="btn primary" data-act="makeK">🔀 Only Casual</button>' : ''}
     <button class="btn" data-act="addlate">＋ Add student</button>
     <button class="btn" data-act="copy">Copy as text</button>
     <button class="btn" data-act="print">Print</button>
@@ -1113,6 +1118,7 @@ function renderStudentsTab(){
           <div class="small">Friends: ${s.friends.length ? s.friends.map(nameOf).map(esc).join(', ') : '–'}${s.avoid.length ? ` · <span style="color:var(--bad)">Not with: ${s.avoid.map(nameOf).map(esc).join(', ')}</span>` : ''}</div>
           ${s.notes && DB.ui.showStudentNotes !== false ? `<div class="note">📝 ${esc(s.notes)}</div>` : ''}</div>
         <div class="sctl">
+          ${sport === OVERALL ? '' : (() => { const cur = levelPref(s, sport); return `<div class="seg sm" aria-label="Competitive or casual">${[['c','Comp'],['k','Casual'],['e','Either']].map(([v, l]) => `<button data-act="lvset" data-id="${s.id}" data-v="${v}" class="${cur === v ? 'on' : ''}" title="${LV_NAME[v] || 'Either'}">${l}</button>`).join('')}</div>`; })()}
           <div class="seg sm" aria-label="Gender">${[['b','B'],['g','G'],['','–']].map(([v, l]) => `<button data-act="gender" data-id="${s.id}" data-v="${v}" class="${g === v ? 'on' : ''}" title="${v === 'b' ? 'Boy' : v === 'g' ? 'Girl' : 'Not set'}">${l}</button>`).join('')}</div>
           <div class="stepper" aria-label="Strength"><button data-act="str" data-id="${s.id}" data-d="-1" aria-label="Lower strength">−</button><span class="v ${ov != null ? 'ovr' : (hasRating(s, sport) ? '' : 'guess')}">${eff}</span><button data-act="str" data-id="${s.id}" data-d="1" aria-label="Raise strength">+</button></div>
           ${ov != null ? `<button class="link" data-act="strreset" data-id="${s.id}">reset to ${autoStrength(s, sport)}</button>` : ''}
@@ -1223,6 +1229,7 @@ function renderHelpTab(){
     <ul class="helplist">
       <li><b>On the Teams tab:</b> tap a name to mark it absent. Tap a name, then another name, to swap players. Lock keeps someone on their team.</li>
       <li><b>Split by level</b> makes separate Competitive and Casual groups. Say how many courts (nets) you have and how many are competitive; each court plays 2 teams (e.g. 3 courts: 1 competitive + 2 casual = 2 + 4 teams). Team sizes can differ between the groups; ★ marks the most even. <b>Even boys/girls</b> can be switched off.</li>
+      <li><b>Changing a student’s level</b>: on the Students tab use the Comp / Casual / Either buttons (per sport). This overrides the form answer, is remembered, and survives re-importing the CSV. After teams exist, <b>Only Competitive</b> or <b>Only Casual</b> reshuffles just that group and leaves the other untouched.</li>
       <li>Turn on <b>Allow response editing</b> in the form’s settings. If a student submits twice, the latest answer is used.</li>
       <li>Data is saved in this browser only. To use another device, load the CSV there, or use <i>Data → Download backup</i>.</li>
       <li>Never share your real form or its answers. Share a template copy with fake names.</li>
@@ -1281,6 +1288,10 @@ document.addEventListener('click', async e => {
     case 'lvmove': { const mv = DB.levelMoves[lvKey()] = DB.levelMoves[lvKey()] || {}; mv[id] = el.dataset.to; save(); render(); break; }
     case 'lvreset': delete DB.levelMoves[lvKey()]; save(); render(); break;
     case 'make': generate(); break;
+    case 'makeC': generate('c'); break;
+    case 'makeK': generate('k'); break;
+    case 'lvset': { const key = lvKey(), mv = DB.levelMoves[key] = DB.levelMoves[key] || {}, s0 = SM.get(id), own = (s0.levels || {})[DB.ui.sport] || s0.levelAll || 'e';
+      if (el.dataset.v === own) delete mv[id]; else mv[id] = el.dataset.v; if (!Object.keys(mv).length) delete DB.levelMoves[key]; save(); render(); break; }
     case 'chip': {
       if (!sel){ sel = id; }
       else if (sel === id){ sel = null; }
