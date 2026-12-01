@@ -829,9 +829,19 @@ function generate(only){
   const el = $('#results'); if (el && !document.body.classList.contains('present')) el.scrollIntoView({behavior:'smooth', block:'start'});
   console.log('teams made in', Math.round(performance.now() - t0), 'ms');
 }
+/** A manual move into a team of the other level group also changes that student's level (saved override),
+    so "Only Casual/Competitive" shuffles and later Make-teams keep them in the group you put them in. */
+function syncLevel(id, ti){
+  const st = teamsState(); if (!st || !st.groups) return;
+  const g = st.groups[ti], sp = DB.ui.sport, key = lvKey(), s0 = SM.get(id);
+  const own = (s0.levels || {})[sp] || s0.levelAll || 'e', mv = DB.levelMoves[key] = DB.levelMoves[key] || {};
+  if (g === own) delete mv[id]; else mv[id] = g;
+  if (!Object.keys(mv).length) delete DB.levelMoves[key];
+}
 function moveStudent(id, t){
   const st = teamsState(); const from = teamIndexOf(id, st); if (from < 0 || from === t) return;
   st.teams[from] = st.teams[from].filter(x => x !== id); st.teams[t].push(id); st.teams[t].sort(byName);
+  syncLevel(id, t);
   save(); render(); toast(`${nameOf(id)} → Team ${t+1}`);
 }
 function swapStudents(a, b){
@@ -839,6 +849,7 @@ function swapStudents(a, b){
   if (ta < 0 || tb < 0 || ta === tb) return;
   st.teams[ta] = st.teams[ta].map(x => x === a ? b : x).sort(byName);
   st.teams[tb] = st.teams[tb].map(x => x === b ? a : x).sort(byName);
+  syncLevel(a, tb); syncLevel(b, ta);
   save(); render(); toast(`Swapped ${nameOf(a)} ⇄ ${nameOf(b)}`);
 }
 function togglePin(id){
