@@ -1,16 +1,18 @@
-# Gym Team Maker
+# Gym Team Maker: notes for Claude
 
-Single offline HTML file (`index.html`) that makes balanced gym teams for a Grade 8 teacher
-(classes 8A and 8B, about 30 students each). Docs: `README.md`, `FORM.md`, and the in-app Help tab.
+Glen Drutz ("Mr. Drutz") is a grade 8 teacher. He wants plain-language answers, subtle UI with fewer items by default, and results checked on the live site. He presents from a laptop trackpad (no pen or stylus).
 
-## Hard rules
-- **Offline and private.** No network requests (a Content-Security-Policy blocks them). Student data lives
-  only in the browser's localStorage. Never add analytics, fonts, CDNs or fetches.
-- **Never commit real student data** (CSV exports, names). `.gitignore` covers `*.csv`. Use the built-in
-  fake sample data for tests.
-- Everything stays in one `index.html` (no build step, no dependencies).
-- Never force-push. The user edits files on GitHub, so pushes may be rejected: `git fetch` then merge.
-- Don't rewrite history (an old commit has a personal email; only change that with explicit OK).
+## The site
+- Live: https://gdrutz-blip.github.io/teambuilder/ (repo `gdrutz-blip/teambuilder`). The default branch is `claude/great-dijkstra-60ixz1` (not `main`); pushing there publishes.
+- **Still in development and not shared.** Don't link to it from other sites until Glen says it is ready. When he does, add it to `tools.json` in the `random` repo and to each sister site's list (its footer already matches).
+- One file, `index.html`. A Content-Security-Policy blocks all network requests; keep it that way. Student data stays in the browser's localStorage. `README.md` describes the features; `FORM.md` is the Google Form for gathering student info.
+- No real student names in the repo (use the built-in fake sample data).
+
+## Working here
+- Pull before editing and before pushing; other sessions also edit this repo. If a push is rejected, `git pull --rebase`, then push.
+- Commit identity (a privacy check blocks Glen's real email): `git -c user.name="gdrutz-blip" -c user.email="gdrutz-blip@users.noreply.github.com" commit ...`
+- Test with Playwright (`require('playwright')`), then confirm on the live site after publishing.
+- Publish only when Glen says to.
 
 ## How it works
 - **Import**: Google Form CSV with messy headers. Latest duplicate wins, names fuzzy-matched to pasted class
@@ -33,9 +35,6 @@ Single offline HTML file (`index.html`) that makes balanced gym teams for a Grad
 No test suite in the repo. Check changes with Playwright (preinstalled in cloud sessions) against
 `file:///.../index.html`: click "Load sample data", exercise the feature, assert on `DB` / `teamsState()`
 and that there are no page errors. Known harmless quirk: drag tests can fail on timing alone.
-
-## Deploy
-GitHub Pages: https://gdrutz-blip.github.io/teambuilder/ (settings -> Pages, deploy from branch, `/ (root)`).
 
 ## Open ideas
 - Button to even out level-group sizes by moving the closest players.
