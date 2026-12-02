@@ -716,6 +716,7 @@ function splitOptions(courts, ids, sport){
 }
 /** Keep the court settings valid and derive the team counts. force = pick the most even split of the courts again. */
 function syncSplit(force){
+  if (DB.ui.custom){ DB.ui.kC = Math.max(1, Math.min(6, DB.ui.kC || 2)); DB.ui.kK = Math.max(1, Math.min(6, DB.ui.kK || 3)); return; }
   DB.ui.courts = Math.max(2, Math.min(6, DB.ui.courts || 3));
   const valid = DB.ui.cc >= 1 && DB.ui.cc <= DB.ui.courts - 1;
   if (force || !valid){
@@ -995,8 +996,11 @@ function renderTeamsTab(){
   <div class="card setup">
     <div class="row"><span class="lbl">Class</span>${classSeg()}</div>
     <div class="row"><label class="lbl" for="sportSel">Sport</label>${sportSelect('sportSel')}</div>
-    ${split ? (() => { const opts = splitOptions(DB.ui.courts, presentIds, DB.ui.sport), best = opts.filter(o => o.ok).sort((x, y) => x.score - y.score)[0];
-      return `<div class="row"><span class="lbl">Courts</span>${seg('courts', DB.ui.courts, [2,3,4,5,6])}<span class="small">each court plays 2 teams</span></div>
+    ${split && DB.ui.custom ? `<div class="row"><span class="lbl">Competitive teams</span>${seg('kcnt', DB.ui.kC, [1,2,3,4,5,6])}</div>
+      <div class="row"><span class="lbl">Casual teams</span>${seg('kknt', DB.ui.kK, [1,2,3,4,5,6])}</div>
+      <p class="small" style="margin:0 0 6px">Custom counts: pick any number of teams per level (e.g. 2 competitive on one net, 3 casual rotating on the other). The round-robin below shows who rests each round. <button class="link" data-act="customoff">Back to courts</button></p>`
+    : split ? (() => { const opts = splitOptions(DB.ui.courts, presentIds, DB.ui.sport), best = opts.filter(o => o.ok).sort((x, y) => x.score - y.score)[0];
+      return `<div class="row"><span class="lbl">Courts</span>${seg('courts', DB.ui.courts, [2,3,4,5,6])}<span class="small">each court plays 2 teams</span><button class="link" data-act="customon">Custom team counts…</button></div>
       <div class="row"><span class="lbl">Which are competitive?</span><div class="seg">${opts.map(o => `<button data-act="usesplit" data-cc="${o.cc}" ${o.ok ? '' : 'disabled'} class="${o.cc === DB.ui.cc ? 'on' : ''}">${best === o ? '★ ' : ''}${o.cc} competitive + ${DB.ui.courts - o.cc} casual<small style="display:block">${o.ok ? `${o.kC} + ${o.kK} teams · ${o.a === o.b ? 'teams of ' + o.a : 'teams of ' + o.a + ' comp, ' + o.b + ' casual'}` : 'not enough players'}</small></button>`).join('')}</div></div>
       <p class="small" style="margin:0 0 6px">Competitive courts get Competitive players, casual courts get Casual players, and “Either” players fill whichever needs them. ★ = the most even team sizes.</p>`; })()
       : `<div class="row"><span class="lbl">Teams</span>${seg('k', DB.ui.k, [2,3,4,5,6])}</div>`}
@@ -1239,7 +1243,7 @@ function renderHelpTab(){
     <h2>Good to know</h2>
     <ul class="helplist">
       <li><b>On the Teams tab:</b> tap a name to mark it absent. Tap a name, then another name, to swap players. Lock keeps someone on their team.</li>
-      <li><b>Split by level</b> makes separate Competitive and Casual groups. Say how many courts (nets) you have and how many are competitive; each court plays 2 teams (e.g. 3 courts: 1 competitive + 2 casual = 2 + 4 teams). Team sizes can differ between the groups; ★ marks the most even. <b>Even boys/girls</b> can be switched off.</li>
+      <li><b>Split by level</b> makes separate Competitive and Casual groups. Say how many courts (nets) you have and how many are competitive; each court plays 2 teams (e.g. 3 courts: 1 competitive + 2 casual = 2 + 4 teams). Team sizes can differ between the groups; ★ marks the most even. For anything else (e.g. 2 competitive teams on one net and 3 casual teams rotating on the other), choose <b>Custom team counts</b>. <b>Even boys/girls</b> can be switched off.</li>
       <li><b>Changing a student’s level</b>: on the Students tab use the Comp / Casual / Either buttons (per sport). This overrides the form answer, is remembered, and survives re-importing the CSV. After teams exist, <b>Only Competitive</b> or <b>Only Casual</b> reshuffles just that group and leaves the other untouched.</li>
       <li>Turn on <b>Allow response editing</b> in the form’s settings. If a student submits twice, the latest answer is used.</li>
       <li>Data is saved in this browser only. To use another device, load the CSV there, or use <i>Data → Download backup</i>.</li>
@@ -1283,7 +1287,7 @@ document.addEventListener('click', async e => {
     case 'tab': DB.ui.tab = v; sel = null; save(); render(); window.scrollTo(0, 0); break;
     case 'cls': DB.ui.cls = v; sel = null; save(); render(); break;
     case 'k': DB.ui.k = +v; save(); render(); break;
-    case 'courts': DB.ui.courts = +v; syncSplit(true); save(); render(); break;
+    case 'courts': DB.ui.custom = false; DB.ui.courts = +v; syncSplit(true); save(); render(); break;
     case 'att': toggleAttendance(id); break;
     case 'allhere': {
       const st = teamsState(); const back = DB.absent[DB.ui.cls] || [];
@@ -1294,7 +1298,11 @@ document.addEventListener('click', async e => {
       DB.ui.split = !DB.ui.split;
       if (DB.ui.split){ DB.ui.courts = Math.max(2, Math.min(6, Math.round(DB.ui.k / 2))); syncSplit(true); toast(`${DB.ui.courts} courts: ${DB.ui.cc} competitive + ${DB.ui.courts - DB.ui.cc} casual (change under Courts)`); }
       save(); render(); break; }
-    case 'usesplit': DB.ui.cc = +el.dataset.cc; syncSplit(); save(); render(); break;
+    case 'customon': DB.ui.custom = true; save(); render(); break;
+    case 'customoff': DB.ui.custom = false; syncSplit(true); save(); render(); break;
+    case 'kcnt': DB.ui.kC = +v; save(); render(); break;
+    case 'kknt': DB.ui.kK = +v; save(); render(); break;
+    case 'usesplit': DB.ui.custom = false; DB.ui.cc = +el.dataset.cc; syncSplit(); save(); render(); break;
     case 'geneq': DB.ui.genderEq = DB.ui.genderEq === false; save(); render(); toast(DB.ui.genderEq ? 'Even boys/girls: on' : 'Even boys/girls: off (gender ignored)'); break;
     case 'lvmove': { const mv = DB.levelMoves[lvKey()] = DB.levelMoves[lvKey()] || {}; mv[id] = el.dataset.to; save(); render(); break; }
     case 'lvreset': delete DB.levelMoves[lvKey()]; save(); render(); break;
