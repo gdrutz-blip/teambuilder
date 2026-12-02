@@ -1,0 +1,4 @@
+# Real student data must never be committed
+*.csv
+*.tsv
+up/
